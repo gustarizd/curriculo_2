@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Carrera por los Ecosistemas v3</title>
+<style>
+:root{--accent:#2e8b57}
+body{margin:0;font-family:Comic Sans MS,Segoe UI,Arial;background:#aee0c9;overflow:hidden}
+#stage{position:relative;width:100vw;height:100vh;overflow:hidden}
+.bg{position:absolute;inset:0;background-size:cover;background-position:center;transition:opacity 1s ease}
+#bgSelva{background-image:url('assets/bg_selva.png');opacity:1}
+#bgDesierto{background-image:url('assets/bg_desierto.png');opacity:0}
+#bgOceano{background-image:url('assets/bg_oceano.png');opacity:0}
+.road{position:absolute;left:0;right:0;height:140px;bottom:0;background:linear-gradient(180deg,#6b8f5b,#3f6b3f)}
+#car{position:absolute;width:220px;height:130px;left:18%;bottom:170px;background-image:url('assets/carro_azul.png');background-size:contain;background-repeat:no-repeat;transition:left 0.08s,bottom 0.08s}
+.gift{position:absolute;width:120px;height:120px;background-image:url('assets/regalo_brillante.png');background-size:contain;background-repeat:no-repeat;cursor:pointer;animation:floaty 3s ease-in-out infinite}
+@keyframes floaty{0%{transform:translateY(0)}50%{transform:translateY(-12px)}100%{transform:translateY(0)}}
+#hud{position:fixed;top:12px;left:12px;padding:10px 14px;background:rgba(255,255,255,0.92);border-radius:12px;box-shadow:0 6px 18px rgba(0,0,0,0.12)}
+#hud .level{font-weight:900;color:var(--accent);margin-right:12px}
+#modal{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);background:linear-gradient(180deg,#ffffff,#dfffe8);padding:18px;border-radius:14px;box-shadow:0 12px 36px rgba(0,0,0,0.25);width:92%;max-width:680px;display:none;z-index:50}
+.opt{display:block;margin:8px 0;padding:12px;border-radius:10px;background:#f7fff8;border:2px solid #e8f6ea;cursor:pointer;font-weight:700}
+.opt.correct{background:#eaf7ee;border-color:#65c466}
+.opt.wrong{background:#fff0f0;border-color:#ff7b7b}
+#levelBanner{position:fixed;left:50%;top:18px;transform:translateX(-50%);background:rgba(255,255,255,0.95);padding:8px 14px;border-radius:10px;font-weight:900;display:none;z-index:60;box-shadow:0 6px 12px rgba(0,0,0,0.12)}
+#final{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);background:linear-gradient(180deg,#fff,#f6fff6);padding:24px;border-radius:16px;display:none;z-index:60;text-align:center}
+#confetti{position:fixed;inset:0;pointer-events:none;z-index:55;overflow:hidden}
+.confetti-piece{position:absolute;width:12px;height:18px;border-radius:2px;opacity:0.95}
+@media (max-width:720px){#car{width:140px;height:84px}.gift{width:80px;height:80px}}
+</style>
+</head>
+<body>
+  <div id="stage">
+    <div id="bgSelva" class="bg"></div>
+    <div id="bgDesierto" class="bg"></div>
+    <div id="bgOceano" class="bg"></div>
+    <div class="road"></div>
+    <div id="car" aria-hidden="true"></div>
+  </div>
+
+  <div id="hud"><span class="level" id="levelLabel">Nivel: Selva Tropical</span> Puntos: <strong id="score">0</strong> &nbsp; Preguntas: <strong id="answered">0</strong>/15 <span id="badges" style="margin-left:8px"></span></div>
+
+  <div id="levelBanner"></div>
+
+  <div id="modal" role="dialog" aria-modal="true">
+    <h2 id="qTitle">Pregunta</h2>
+    <p id="qText"></p>
+    <div id="opts"></div>
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px"><div>Tiempo: <span id="timer">10</span>s</div><div>Puntos: <strong id="pts">+10</strong></div></div>
+  </div>
+
+  <div id="final">
+    <h1 id="finalTitle">🎉 ¡Felicitaciones!</h1>
+    <p id="finalText">Has completado tu recorrido por los ecosistemas del planeta 🌎✨</p>
+    <h2>Puntaje final: <span id="finalScoreVal">0</span></h2>
+    <img src="assets/medalla.png" width="120" alt="medalla">
+    <div style="margin-top:12px"><button id="replay">Jugar de nuevo</button></div>
+  </div>
+
+  <div id="confetti"></div>
+
+  <!-- local sounds -->
+  <audio id="audioEngine" src="assets/engine.wav" preload="auto"></audio>
+  <audio id="audioDing" src="assets/ding.wav" preload="auto"></audio>
+  <audio id="audioCorrect" src="assets/correct.wav" preload="auto"></audio>
+  <audio id="audioVictory" src="assets/victory.wav" preload="auto"></audio>
+  <audio id="ambSelva" src="assets/amb_selva.wav" preload="auto" loop></audio>
+  <audio id="ambDesierto" src="assets/amb_desierto.wav" preload="auto" loop></audio>
+  <audio id="ambOceano" src="assets/amb_oceano.wav" preload="auto" loop></audio>
+
+<script>
+// QUESTIONS organized per level (0-4 selva basic, 5-9 desert intermediate, 10-14 ocean advanced)
+const QUESTIONS = [
+  {q:"¿Qué produce oxígeno en un ecosistema?", opts:["Las plantas","Los coches","Las rocas","El sol"], a:0},
+  {q:"¿Cuál de estos es un animal de la selva?", opts:["Tigre","Camello","Pingüino","Foca"], a:0},
+  {q:"¿Qué necesitan las plantas para crecer?", opts:["Luz, agua y suelo","Zapatos","Televisión","Ropa"], a:0},
+  {q:"¿Qué es un hábitat?", opts:["El lugar donde vive un ser vivo","Un tipo de comida","Un juguete","Un clima"], a:0},
+  {q:"¿Qué realiza la polinización?", opts:["La abeja","La roca","El auto","La luna"], a:0},
+  {q:"¿Cómo sobreviven algunas plantas en el desierto?", opts:["Guardando agua","Nadando","Volando","Comiendo"], a:0},
+  {q:"¿Qué adapta a los camellos al desierto?", opts:["Joroba para almacenar grasa","Aletas","Plumas","Garras"], a:0},
+  {q:"¿Cuál es un recurso escaso en el desierto?", opts:["Agua","Aire","Luz","Suelo"], a:0},
+  {q:"¿Qué es una adaptación?", opts:["Una característica que ayuda a sobrevivir","Una enfermedad","Un animal nuevo","Una casa"], a:0},
+  {q:"¿Por qué algunos animales salen de noche en el desierto?", opts:["Para evitar el calor","Para ver mejor","Para volar","Para nadar"], a:0},
+  {q:"¿Qué es la contaminación del agua?", opts:["Cuando el agua tiene sustancias dañinas","Cuando el agua es clara","Cuando hay muchas olas","Cuando hace frío"], a:0},
+  {q:"¿Qué puede dañar a animales marinos?", opts:["Plástico en el mar","Plantas en tierra","Rocas en montañas","Nieve"], a:0},
+  {q:"¿Qué ayuda a mantener el equilibrio en el mar?", opts:["La diversidad de especies","Que todos coman lo mismo","Tirar basura","Romper corales"], a:0},
+  {q:"¿Qué podemos hacer para cuidar el ecosistema marino?", opts:["No tirar basura al mar","Tirar bolsas","Echar aceite","Romper corales"], a:0},
+  {q:"¿Qué es biodiversidad?", opts:["La variedad de seres vivos","Un solo animal","Una planta única","Una roca"], a:0}
+];
+
+let score = 0;
+let answered = 0;
+let used = new Set();
+let gifts = [];
+const stage = document.getElementById('stage');
+const car = document.getElementById('car');
+const scoreEl = document.getElementById('score');
+const answeredEl = document.getElementById('answered');
+const modal = document.getElementById('modal');
+const qText = document.getElementById('qText');
+const optsDiv = document.getElementById('opts');
+const timerEl = document.getElementById('timer');
+const ptsEl = document.getElementById('pts');
+const final = document.getElementById('final');
+const finalScoreVal = document.getElementById('finalScoreVal');
+const confetti = document.getElementById('confetti');
+const levelLabel = document.getElementById('levelLabel');
+const levelBanner = document.getElementById('levelBanner');
+
+const audioEngine = document.getElementById('audioEngine');
+const audioDing = document.getElementById('audioDing');
+const audioCorrect = document.getElementById('audioCorrect');
+const audioVictory = document.getElementById('audioVictory');
+const ambSelva = document.getElementById('ambSelva');
+const ambDesierto = document.getElementById('ambDesierto');
+const ambOceano = document.getElementById('ambOceano');
+
+let currentGift = null;
+let timerInterval = null;
+let timeLeft = 10;
+
+// place gifts
+function placeGifts(){
+  gifts.forEach(g=>g.remove());
+  gifts = [];
+  for(let i=0;i<15;i++){
+    const g = document.createElement('div');
+    g.className='gift';
+    const x = 60 + Math.random()*(window.innerWidth-200);
+    const y = 120 + Math.random()*(window.innerHeight-320);
+    g.style.left = x + 'px';
+    g.style.top = y + 'px';
+    g.dataset.q = i;
+    stage.appendChild(g);
+    gifts.push(g);
+  }
+}
+
+// collision check
+function rectsOverlap(a,b){
+  return !(a.right < b.left || a.left > b.right || a.bottom < b.top || a.top > b.bottom);
+}
+
+// car movement
+let carLeft = window.innerWidth*0.18;
+let carBottom = 170;
+car.style.left = carLeft+'px';
+car.style.bottom = carBottom+'px';
+document.addEventListener('keydown',(e)=>{
+  if(e.key==='ArrowLeft') carLeft = Math.max(10, carLeft-40);
+  if(e.key==='ArrowRight') carLeft = Math.min(window.innerWidth-260, carLeft+40);
+  if(e.key==='ArrowUp') carBottom = Math.min(window.innerHeight-120, carBottom+40);
+  if(e.key==='ArrowDown') carBottom = Math.max(100, carBottom-40);
+  car.style.left = carLeft+'px';
+  car.style.bottom = carBottom+'px';
+});
+
+// auto-collision loop
+function loop(){
+  const carRect = car.getBoundingClientRect();
+  gifts.forEach((g, idx)=>{
+    if(!g) return;
+    const r = g.getBoundingClientRect();
+    if(rectsOverlap(carRect, r) && !g.classList.contains('collected')){
+      // auto trigger question for this gift
+      triggerGift(g, idx);
+    }
+  });
+  requestAnimationFrame(loop);
+}
+
+function triggerGift(g, idx){
+  g.classList.add('collected');
+  g.style.opacity = '0.4';
+  currentGift = g;
+  // choose question index based on idx mapping to level
+  let qIndex = idx;
+  if(used.has(qIndex)){
+    qIndex = [...Array(QUESTIONS.length).keys()].find(i=>!used.has(i));
+    if(qIndex===undefined) return;
+  }
+  used.add(qIndex);
+  // ding sound
+  try{ audioDing.currentTime=0; audioDing.play(); }catch(e){}
+  openQuestion(qIndex);
+}
+
+function openQuestion(qIndex){
+  // engine sound feedback briefly
+  try{ audioEngine.currentTime=0; audioEngine.play(); }catch(e){}
+  const q = QUESTIONS[qIndex];
+  qText.textContent = q.q;
+  optsDiv.innerHTML = '';
+  q.opts.forEach((opt,i)=>{
+    const b = document.createElement('div');
+    b.className='opt';
+    b.textContent = opt;
+    b.onclick = ()=> selectOption(i,q.a,b);
+    optsDiv.appendChild(b);
+  });
+  ptsEl.textContent = '+10';
+  timeLeft = 10;
+  timerEl.textContent = timeLeft;
+  modal.style.display = 'block';
+  startTimer(qIndex);
+}
+
+function startTimer(qIndex){
+  clearInterval(timerInterval);
+  timerInterval = setInterval(()=>{
+    timeLeft--;
+    timerEl.textContent = timeLeft;
+    if(timeLeft<=0){
+      clearInterval(timerInterval);
+      revealAnswer(null,false,qIndex);
+    }
+  },1000);
+}
+
+function selectOption(i,correct,btn){
+  clearInterval(timerInterval);
+  const opts = Array.from(optsDiv.querySelectorAll('.opt'));
+  opts.forEach((o,idx)=>{ o.classList.remove('correct','wrong'); if(idx===correct) o.classList.add('correct'); });
+  if(i===correct){
+    score += 10;
+    try{ audioCorrect.currentTime=0; audioCorrect.play(); }catch(e){}
+    btn.classList.add('correct');
+  } else {
+    const wrong = opts.find((_,idx)=>idx===i);
+    if(wrong) wrong.classList.add('wrong');
+  }
+  answered++;
+  updateHUD();
+  showLevelBanner();
+  setTimeout(()=>{ modal.style.display='none'; if(answered>=15) finishGame(); }, 900);
+}
+
+function revealAnswer(sel,timedOut,qIndex){
+  answered++;
+  updateHUD();
+  showLevelBanner();
+  modal.style.display='none';
+  if(answered>=15) finishGame();
+}
+
+function updateHUD(){
+  scoreEl.textContent = score;
+  answeredEl.textContent = answered;
+  const badgesEl = document.getElementById('badges');
+  badgesEl.innerHTML = '';
+  if(score>=50){ const b=document.createElement('div'); b.className='badge'; b.textContent='🌱'; badgesEl.appendChild(b); }
+  if(score>=100){ const b=document.createElement('div'); b.className='badge'; b.textContent='🌿'; badgesEl.appendChild(b); }
+  if(score>=150){ const b=document.createElement('div'); b.className='badge'; b.textContent='🏆'; badgesEl.appendChild(b); }
+  updateBackground();
+}
+
+function updateBackground(){
+  const selva = document.getElementById('bgSelva');
+  const des = document.getElementById('bgDesierto');
+  const oc = document.getElementById('bgOceano');
+  const lvl = Math.min(2, Math.floor(answered/5));
+  if(lvl===0){
+    selva.style.opacity='1'; des.style.opacity='0'; oc.style.opacity='0'; levelLabel.textContent='Nivel: Selva Tropical';
+    // play amb selva
+    try{ ambSelva.currentTime=0; ambSelva.play(); ambDesierto.pause(); ambOceano.pause(); }catch(e){}
+  }
+  else if(lvl===1){
+    selva.style.opacity='0'; des.style.opacity='1'; oc.style.opacity='0'; levelLabel.textContent='Nivel: Desierto Cálido';
+    try{ ambDesierto.currentTime=0; ambDesierto.play(); ambSelva.pause(); ambOceano.pause(); }catch(e){}
+  }
+  else {
+    selva.style.opacity='0'; des.style.opacity='0'; oc.style.opacity='1'; levelLabel.textContent='Nivel: Ecosistema Marino';
+    try{ ambOceano.currentTime=0; ambOceano.play(); ambSelva.pause(); ambDesierto.pause(); }catch(e){}
+  }
+}
+
+function showLevelBanner(){
+  const lvl = Math.min(2, Math.floor(answered/5));
+  const banner = document.getElementById('levelBanner');
+  if(lvl===0) banner.textContent = '🌳 Selva Tropical — Nivel 1 (Básico)';
+  else if(lvl===1) banner.textContent = '🏜️ Desierto Cálido — Nivel 2 (Intermedio)';
+  else banner.textContent = '🌊 Ecosistema Marino — Nivel 3 (Avanzado)';
+  banner.style.display = 'block';
+  banner.style.opacity = '1';
+  setTimeout(()=>{ banner.style.opacity='0'; setTimeout(()=> banner.style.display='none',400); }, 2400);
+}
+
+function launchConfetti(){
+  const colors = ['#ff3b3b','#ffd23b','#3bff6b','#3bd2ff','#b13bff'];
+  for(let i=0;i<80;i++){
+    const el = document.createElement('div');
+    el.className='confetti-piece';
+    el.style.left = Math.random()*100 + '%';
+    el.style.top = '-10%';
+    el.style.background = colors[Math.floor(Math.random()*colors.length)];
+    el.style.transform = 'rotate('+ (Math.random()*360) +'deg)';
+    confetti.appendChild(el);
+    el.animate([{ transform: `translateY(-10vh) rotate(${Math.random()*360}deg)`, opacity:1 },{ transform: `translateY(${80+Math.random()*60}vh) rotate(${Math.random()*720}deg)`, opacity:0.9 }], { duration: 2500+Math.random()*2000, iterations:1, easing:'cubic-bezier(.2,.7,.2,1)'});
+    setTimeout(()=> el.remove(), 5000);
+  }
+}
+
+function finishGame(){
+  final.style.display = 'block';
+  finalScoreVal.textContent = score;
+  try{ audioVictory.currentTime=0; audioVictory.play(); }catch(e){}
+  launchConfetti();
+}
+
+document.getElementById('replay').addEventListener('click', ()=> location.reload());
+
+// init
+placeGifts();
+updateHUD();
+showLevelBanner();
+loop();
+</script>
+</body>
+</html>
